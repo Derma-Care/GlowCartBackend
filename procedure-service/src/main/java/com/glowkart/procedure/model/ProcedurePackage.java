@@ -14,6 +14,7 @@ public class ProcedurePackage {
     @Id
     private String id;
 
+    
     private String packageName;
     private String clinicId;
     private String name;
@@ -50,6 +51,7 @@ public class ProcedurePackage {
     
     private double totalDiscountPercentage; // clinic + NGK
     private double totalDiscountAmount;     // clinic + NGK
+    private double totalDiscountedAmount;
 
     
     private Instant createdAt;

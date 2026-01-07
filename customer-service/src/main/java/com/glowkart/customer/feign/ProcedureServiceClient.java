@@ -42,4 +42,24 @@ public interface ProcedureServiceClient {
     ApiResponse<List<String>> getClinicIdsByProcedure(
             @PathVariable String procedureId
     );
+    
+ // 🔥 NEW: get clinic IDs offering this package
+    @GetMapping("/procedures/packages/clinics/{packageId}")
+    ApiResponse<List<String>> getClinicIdsByPackage(
+            @PathVariable String packageId
+    );
+
+    // 🔥 NEW: get pricing for a package at a specific clinic
+    @GetMapping("/procedures/packages/clinic/{clinicId}/{packageId}")
+    ApiResponse<ProcedurePricingDTO> getPackagePricingForClinic(
+            @PathVariable String clinicId,
+            @PathVariable String packageId
+    );
+
+    @GetMapping("/procedures/packages/clinic/{clinicId}")
+    ApiResponse<List<ProcedurePackageDTO>> getPackagesByClinic(@PathVariable("clinicId") String clinicId);
+
+    @GetMapping("/procedures/pricing/all/{clinicId}")
+    ApiResponse<List<ProcedurePricingDTO>> getProceduresByClinic(@PathVariable("clinicId") String clinicId);
+
 }
