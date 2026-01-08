@@ -102,13 +102,13 @@ public class ProcedurePricingServiceImpl implements ProcedurePricingService {
     public void expireOffers() {
         LocalDate today = LocalDate.now(istZone);
 
-        // Fetch all pricings that have a valid offerEnd date (ignore null/endless offers)
         List<ProcedurePricing> pricings = pricingRepository.findAll();
 
         pricings.forEach(p -> {
-            // Skip processing if no offerValidDate (open-ended offers)
+            // Treat null or blank offerValidDate as open-ended
             if (p.getOfferValidDate() == null || p.getOfferValidDate().isBlank()) {
-                processOfferAndPricing(p); // ensures pricing is recalculated
+                // Open-ended offer, recalc pricing
+                processOfferAndPricing(p);
                 return;
             }
 
@@ -126,8 +126,13 @@ public class ProcedurePricingServiceImpl implements ProcedurePricingService {
             } else {
                 // Offer expired
                 p.setOfferActive(false);
-                p.setDiscountPercentage(0.0);
-                p.setDiscountAmount(0.0);
+
+                // Only reset discount if offerValidDate is not blank (open-ended)
+                if (!p.getOfferValidDate().isBlank()) {
+                    p.setDiscountPercentage(0.0);
+                    p.setDiscountAmount(0.0);
+                }
+
                 calculatePricing(p);
                 p.setUpdatedAt(Instant.now());
                 pricingRepository.save(p);
@@ -169,8 +174,8 @@ public class ProcedurePricingServiceImpl implements ProcedurePricingService {
 
         p.setOfferActive(offerActive);
 
-        // Reset discount only if offer has ended (not open-ended)
-        if (!offerActive && p.getOfferValidDate() != null) {
+        // <-- UPDATE THIS BLOCK -->
+        if (!offerActive && p.getOfferValidDate() != null && !p.getOfferValidDate().isBlank()) {
             p.setDiscountPercentage(0.0);
             p.setDiscountAmount(0.0);
         }
@@ -178,6 +183,7 @@ public class ProcedurePricingServiceImpl implements ProcedurePricingService {
         // Always calculate pricing based on current offer status
         calculatePricing(p);
     }
+
 
 
     private void processOfferStatus(ProcedurePricing p) {
@@ -217,34 +223,86 @@ public class ProcedurePricingServiceImpl implements ProcedurePricingService {
         p.setTotalDiscountAmount(0.0);
     }
 
-
     private void calculatePricing(ProcedurePricing p) {
+
         double price = p.getPrice();
-        double discountPercent = (p.isOfferActive() ? p.getDiscountPercentage() : 0.0);
 
-        double discountedPrice = round(price - (price * discountPercent / 100.0));
-        double taxAmount = round(discountedPrice * p.getTaxPercentage() / 100.0);
-        double gstAmount = round(discountedPrice * p.getGst() / 100.0);
-        double clinicPay = round(discountedPrice + taxAmount + gstAmount + p.getConsultationFee());
-        double ngkAmount = round(clinicPay * p.getNgkDiscountPercentage() / 100.0);
-        double finalCost = round(clinicPay - ngkAmount);
+        double clinicDiscountPercent = p.getDiscountPercentage();
+        double ngkDiscountPercent = p.getNgkDiscountPercentage();
 
-        double discountAmount = price - discountedPrice;
-        double totalDiscountAmount = round(discountAmount + ngkAmount);
-        double totalDiscountPercent = discountPercent + p.getNgkDiscountPercentage();
+        double clinicDiscountAmount = round(price * clinicDiscountPercent / 100.0);
 
-        p.setDiscountAmount(discountAmount);
-        p.setDiscountedCost(discountedPrice);
+        double discountedCost = p.isOfferActive()
+                ? round(price - clinicDiscountAmount)
+                : price;
+
+        double taxAmount = round(discountedCost * p.getTaxPercentage() / 100.0);
+        double gstAmount = round(discountedCost * p.getGst() / 100.0);
+
+        double consultationFee = p.getConsultationFee();
+        double clinicPay = round(discountedCost + taxAmount + gstAmount + consultationFee);
+
+        double ngkDiscountAmount = (p.isOfferActive() && ngkDiscountPercent > 0)
+                ? round(clinicPay * ngkDiscountPercent / 100.0)
+                : 0.0;
+
+        double finalCost = round(clinicPay - ngkDiscountAmount);
+
+        double totalDiscountAmount = round(
+                (p.isOfferActive() ? clinicDiscountAmount : 0.0) + ngkDiscountAmount
+        );
+
+        double totalDiscountPercent = p.isOfferActive()
+                ? clinicDiscountPercent + ngkDiscountPercent
+                : 0.0;
+
+        // ✅ SET VALUES
+        p.setDiscountAmount(clinicDiscountAmount);
+        p.setDiscountedCost(discountedCost);
         p.setTaxAmount(taxAmount);
         p.setGstAmount(gstAmount);
         p.setClinicPay(clinicPay);
-        p.setNgkDiscountAmount(ngkAmount);
+        p.setNgkDiscountAmount(ngkDiscountAmount);
         p.setFinalCost(finalCost);
+
         p.setTotalDiscountAmount(totalDiscountAmount);
         p.setTotalDiscountPercentage(totalDiscountPercent);
 
+        // ✅ NEW FIELD
+        p.setTotalDiscountedAmount(round(price - totalDiscountAmount));
+
         p.setUpdatedAt(Instant.now());
     }
+
+
+
+//    private void calculatePricing(ProcedurePricing p) {
+//        double price = p.getPrice();
+//        double discountPercent = (p.isOfferActive() ? p.getDiscountPercentage() : 0.0);
+//
+//        double discountedPrice = round(price - (price * discountPercent / 100.0));
+//        double taxAmount = round(discountedPrice * p.getTaxPercentage() / 100.0);
+//        double gstAmount = round(discountedPrice * p.getGst() / 100.0);
+//        double clinicPay = round(discountedPrice + taxAmount + gstAmount + p.getConsultationFee());
+//        double ngkAmount = round(clinicPay * p.getNgkDiscountPercentage() / 100.0);
+//        double finalCost = round(clinicPay - ngkAmount);
+//
+//        double discountAmount = price - discountedPrice;
+//        double totalDiscountAmount = round(discountAmount + ngkAmount);
+//        double totalDiscountPercent = discountPercent + p.getNgkDiscountPercentage();
+//
+//        p.setDiscountAmount(discountAmount);
+//        p.setDiscountedCost(discountedPrice);
+//        p.setTaxAmount(taxAmount);
+//        p.setGstAmount(gstAmount);
+//        p.setClinicPay(clinicPay);
+//        p.setNgkDiscountAmount(ngkAmount);
+//        p.setFinalCost(finalCost);
+//        p.setTotalDiscountAmount(totalDiscountAmount);
+//        p.setTotalDiscountPercentage(totalDiscountPercent);
+//
+//        p.setUpdatedAt(Instant.now());
+//    }
 
 
     private double round(double value) {
